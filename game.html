@@ -1,0 +1,342 @@
+<!DOCTYPE html><html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Battle Arena 2D – HTML Only</title>
+  <style>
+    :root{
+      --bg:#0b1220;--panel:#0f172a;--panel2:#111827;--text:#e5e7eb;--muted:#94a3b8;--accent:#22c55e;--border:#1f2937;--shadow:0 8px 30px rgba(0,0,0,.35)
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(180deg,#0b1220,#0f172a);color:var(--text);font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif;}
+    h1,h2{margin:0 0 .5rem 0}
+    .container{max-width:1100px;margin:0 auto;padding:16px;}
+    .header{display:flex;flex-direction:column;align-items:center;gap:.5rem;margin-bottom:14px;text-align:center}
+    .grid{display:grid;grid-template-columns:1fr;gap:16px}
+    @media(min-width:1024px){.grid{grid-template-columns:1fr 2fr}}
+    .card{background:rgba(17,24,39,.75);border:1px solid var(--border);border-radius:18px;padding:16px;box-shadow:var(--shadow)}
+    .btn{cursor:pointer;border:1px solid #334155;background:#0f172a;color:var(--text);padding:10px 12px;border-radius:14px;transition:.15s;display:inline-flex;align-items:center;justify-content:center;font-weight:600}
+    .btn:hover{transform:translateY(-1px);border-color:#cbd5e1}
+    .btn.primary{background:#10b981;border-color:#10b981}
+    .btn.warn{background:#f59e0b;border-color:#f59e0b}
+    .btn.danger{background:#ef4444;border-color:#ef4444}
+    .choices{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    .choice{border:1px solid #334155;border-radius:16px;padding:10px;cursor:pointer;transition:.15s}
+    .choice.active{border-color:#fff;background:rgba(255,255,255,.08)}
+    .muted{color:var(--muted);font-size:.9rem}
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    .hud{position:absolute;left:0;right:0;top:0;padding:8px;display:flex;justify-content:space-between;align-items:center;font-size:14px;pointer-events:none}
+    .hud .pill{background:rgba(15,23,42,.7);border:1px solid #334155;border-radius:12px;padding:6px 8px;margin-right:6px}
+    .canvas-wrap{position:relative;border:1px solid var(--border);border-radius:18px;overflow:hidden;background:rgba(2,6,23,.6);box-shadow:var(--shadow)}
+    #hpbar{height:14px;background:#334155;border-radius:999px;overflow:hidden}
+    #hpfill{height:100%;background:var(--accent);width:100%;transition:width .2s}
+    footer{color:#94a3b8;text-align:center;margin:16px 0 6px}
+    .bg-decor{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 20% 20%,rgba(255,255,255,.05),transparent 40%),radial-gradient(circle at 80% 30%,rgba(255,255,255,.05),transparent 40%)}
+    .control-label{display:flex;align-items:center;gap:8px;margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>Battle Arena 2D</h1>
+      <div class="muted">Pilih karakter, senjata, dan tingkat kesulitan. Bertahanlah selama mungkin!</div>
+    </header><div class="grid">
+  <!-- Controls -->
+  <section class="card">
+    <h2>Pilih Karakter</h2>
+    <div id="charChoices" class="choices" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card" style="grid-column:1/-1"></section>
+
+  <section class="card">
+    <h2>Pilih Senjata</h2>
+    <div id="weaponChoices" class="choices" style="grid-template-columns:repeat(2,1fr);margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Mode Lawan</h2>
+    <div id="diffChoices" class="choices" style="margin-top:8px"></div>
+    <label class="control-label muted"><input type="checkbox" id="autofire" checked> Auto-fire (mobile)</label>
+    <div class="row" style="margin-top:10px">
+      <button class="btn primary" id="startBtn">Mulai Game</button>
+      <button class="btn warn" id="pauseBtn">Jeda</button>
+      <button class="btn danger" id="stopBtn">Selesai</button>
+    </div>
+  </section>
+
+  <!-- Canvas + HUD -->
+  <section class="card" style="grid-column:span 2">
+    <div class="canvas-wrap">
+      <div class="bg-decor"></div>
+      <canvas id="game" width="960" height="560" style="width:100%;height:56vh;display:block"></canvas>
+      <div class="hud">
+        <div class="row" id="leftHud"></div>
+        <div class="row" id="rightHud"></div>
+      </div>
+    </div>
+    <div id="hpbar" style="margin-top:12px"><div id="hpfill"></div></div>
+  </section>
+</div>
+
+<footer>© <span id="year"></span> Arena 2D — HTML + Canvas</footer>
+
+  </div><script>
+(() => {
+  const CHARACTERS = [
+    { id: 'scout', name: 'Scout', speed: 3.2, hp: 70, color: '#22c55e', desc: 'Cepat, HP rendah' },
+    { id: 'soldier', name: 'Soldier', speed: 2.6, hp: 100, color: '#3b82f6', desc: 'Seimbang' },
+    { id: 'juggernaut', name: 'Juggernaut', speed: 2.0, hp: 140, color: '#f59e0b', desc: 'Lambat, HP tinggi' },
+  ];
+  const WEAPONS = [
+    { id: 'pistol', name: 'Pistol', damage: 18, fireRate: 280, bulletSpeed: 6.2, spread: 0, multi: 1, desc: 'Akurasi tinggi' },
+    { id: 'rifle', name: 'Rifle', damage: 12, fireRate: 110, bulletSpeed: 7.2, spread: 0.05, multi: 1, desc: 'Cepat & stabil' },
+    { id: 'shotgun', name: 'Shotgun', damage: 10, fireRate: 420, bulletSpeed: 5.5, spread: 0.22, multi: 6, desc: 'Sebar, jarak dekat' },
+    { id: 'laser', name: 'Laser', damage: 6, fireRate: 50, bulletSpeed: 8.0, spread: 0, multi: 1, desc: 'Sangat cepat' },
+  ];
+  const DIFFICULTY = {
+    normal: { id:'normal', name: 'Normal', enemySpeed: 1.4, spawnRate: 1300, dmg: 8 },
+    hard:   { id:'hard', name: 'Hard', enemySpeed: 1.8, spawnRate: 950,  dmg: 12 },
+    susah:  { id:'susah', name: 'Susah', enemySpeed: 2.2, spawnRate: 700,  dmg: 16 },
+  };
+
+  const WIDTH = 960, HEIGHT = 560;
+  const clamp = (v, mi, ma) => Math.max(mi, Math.min(ma, v));
+  const rand = (min, max) => Math.random() * (max - min) + min;
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const hpfill = document.getElementById('hpfill');
+  const leftHud = document.getElementById('leftHud');
+  const rightHud = document.getElementById('rightHud');
+  document.getElementById('year').textContent = new Date().getFullYear();
+
+  // UI builders
+  const makeChoice = (container, items, selectedId, onPick) => {
+    container.innerHTML = '';
+    items.forEach((it) => {
+      const el = document.createElement('button');
+      el.className = 'choice';
+      el.innerHTML = `<div style="font-weight:700">${it.name}</div><div class="muted" style="font-size:12px">${it.desc || ''}</div>`;
+      if (it.color) {
+        const c = document.createElement('div');
+        c.style.cssText = `margin-top:6px;height:6px;border-radius:999px;background:${it.color}`;
+        el.appendChild(c);
+      }
+      if (selectedId === it.id) el.classList.add('active');
+      el.addEventListener('click', () => onPick(it));
+      container.appendChild(el);
+    });
+  };
+
+  // State
+  let selectedChar = CHARACTERS[1];
+  let selectedWeapon = WEAPONS[1];
+  let difficulty = DIFFICULTY.normal;
+  let running = false;
+  let paused = false;
+  let autoFire = true;
+  let score = 0, best = 0;
+
+  const state = {
+    player: { x: WIDTH/2, y: HEIGHT/2, hp: selectedChar.hp, speed: selectedChar.speed },
+    enemies: [],
+    bullets: [],
+    inputs: { up:false,down:false,left:false,right:false, mx:WIDTH/2, my:HEIGHT/2, firing:false },
+    lastFire: 0,
+    lastSpawn: 0,
+    wave: 1,
+    time: 0,
+  };
+
+  const reset = () => {
+    state.player = { x: WIDTH/2, y: HEIGHT/2, hp: selectedChar.hp, speed: selectedChar.speed };
+    state.enemies = [];
+    state.bullets = [];
+    state.inputs = { up:false,down:false,left:false,right:false, mx:WIDTH/2, my:HEIGHT/2, firing:false };
+    state.lastFire = 0; state.lastSpawn = 0; state.wave = 1; state.time = 0;
+    score = 0;
+  };
+
+  // Build UI
+  const charBox = document.getElementById('charChoices');
+  const weaponBox = document.getElementById('weaponChoices');
+  const diffBox = document.getElementById('diffChoices');
+  const af = document.getElementById('autofire');
+  af.checked = true;
+
+  const refreshUI = () => {
+    makeChoice(charBox, CHARACTERS, selectedChar.id, (v)=>{ selectedChar=v; refreshUI(); });
+    makeChoice(weaponBox, WEAPONS, selectedWeapon.id, (v)=>{ selectedWeapon=v; refreshUI(); });
+    makeChoice(diffBox, Object.values(DIFFICULTY), difficulty.id, (v)=>{ difficulty=v; refreshHUD(); });
+    refreshHUD();
+  };
+
+  const refreshHUD = () => {
+    leftHud.innerHTML = '';
+    const pill = (t)=>{ const d=document.createElement('div'); d.className='pill'; d.textContent=t; return d; };
+    leftHud.appendChild(pill('Skor: '+Math.floor(score)));
+    leftHud.appendChild(pill('Rekor: '+best));
+    leftHud.appendChild(pill('Wave: '+state.wave));
+
+    rightHud.innerHTML='';
+    rightHud.appendChild(pill(selectedChar.name+' • '+selectedWeapon.name+' • '+difficulty.name));
+
+    hpfill.style.width = ((state.player.hp/selectedChar.hp)*100).toFixed(1)+'%';
+    hpfill.style.background = selectedChar.color;
+  };
+
+  refreshUI();
+
+  // Inputs
+  window.addEventListener('keydown', (e)=>{
+    const k = e.key.toLowerCase();
+    if(['w','arrowup'].includes(k)) state.inputs.up=true;
+    if(['s','arrowdown'].includes(k)) state.inputs.down=true;
+    if(['a','arrowleft'].includes(k)) state.inputs.left=true;
+    if(['d','arrowright'].includes(k)) state.inputs.right=true;
+    if(k===' ') state.inputs.firing=true;
+    if(k==='p') paused=!paused;
+  });
+  window.addEventListener('keyup', (e)=>{
+    const k = e.key.toLowerCase();
+    if(['w','arrowup'].includes(k)) state.inputs.up=false;
+    if(['s','arrowdown'].includes(k)) state.inputs.down=false;
+    if(['a','arrowleft'].includes(k)) state.inputs.left=false;
+    if(['d','arrowright'].includes(k)) state.inputs.right=false;
+    if(k===' ') state.inputs.firing=false;
+  });
+  canvas.addEventListener('mousemove', (e)=>{
+    const r = canvas.getBoundingClientRect();
+    state.inputs.mx = (e.clientX - r.left)/r.width * WIDTH;
+    state.inputs.my = (e.clientY - r.top)/r.height * HEIGHT;
+  });
+  canvas.addEventListener('mousedown', ()=> state.inputs.firing = true);
+  window.addEventListener('mouseup', ()=> state.inputs.firing = false);
+
+  // Touch
+  let touchId = null;
+  canvas.addEventListener('touchstart',(e)=>{
+    const t = e.changedTouches[0];
+    touchId = t.identifier; state.inputs.firing = autoFire; 
+  },{passive:true});
+  canvas.addEventListener('touchmove',(e)=>{
+    const r = canvas.getBoundingClientRect();
+    for(const t of e.changedTouches){
+      if(t.identifier!==touchId) continue;
+      const mx = (t.clientX - r.left)/r.width * WIDTH;
+      const my = (t.clientY - r.top)/r.height * HEIGHT;
+      state.inputs.mx = mx; state.inputs.my = my;
+      const cx = WIDTH/2, cy = HEIGHT/2;
+      const dx = mx-cx, dy = my-cy;
+      state.inputs.left = dx < -20; state.inputs.right = dx > 20;
+      state.inputs.up = dy < -20; state.inputs.down = dy > 20;
+    }
+  },{passive:true});
+  const endTouch=()=>{ state.inputs.left=state.inputs.right=state.inputs.up=state.inputs.down=false; state.inputs.firing=false; };
+  canvas.addEventListener('touchend', endTouch);
+  canvas.addEventListener('touchcancel', endTouch);
+
+  // Buttons
+  document.getElementById('startBtn').onclick = ()=>{ reset(); running=true; paused=false; };
+  document.getElementById('pauseBtn').onclick = ()=>{ paused=!paused; };
+  document.getElementById('stopBtn').onclick = ()=>{ running=false; paused=false; };
+  af.addEventListener('change', ()=>{ autoFire = af.checked; });
+
+  // Game loop
+  let raf; function loop(t){
+    if(!state.time) state.time = t; const dt = Math.min(32, t - state.time); state.time = t;
+    if(running && !paused) update(dt);
+    draw(); refreshHUD(); raf = requestAnimationFrame(loop);
+  }
+  raf = requestAnimationFrame(loop);
+
+  function update(dt){
+    const spd = state.player.speed;
+    const vx = (state.inputs.right?1:0) - (state.inputs.left?1:0);
+    const vy = (state.inputs.down?1:0) - (state.inputs.up?1:0);
+    const len = Math.hypot(vx,vy)||1;
+    state.player.x = clamp(state.player.x + (vx/len)*spd*(dt/16), 16, WIDTH-16);
+    state.player.y = clamp(state.player.y + (vy/len)*spd*(dt/16), 16, HEIGHT-16);
+
+    // shooting
+    state.lastFire += dt;
+    const w = selectedWeapon;
+    const shouldFire = state.inputs.firing;
+    if(shouldFire && state.lastFire >= w.fireRate){
+      state.lastFire = 0;
+      const ang = Math.atan2(state.inputs.my - state.player.y, state.inputs.mx - state.player.x);
+      for(let i=0;i<w.multi;i++){
+        const spread = (Math.random()-0.5)*w.spread*Math.PI*2;
+        const a = ang + spread;
+        state.bullets.push({ x:state.player.x, y:state.player.y, vx:Math.cos(a)*w.bulletSpeed, vy:Math.sin(a)*w.bulletSpeed, damage:w.damage, life:1200 });
+      }
+    }
+
+    // bullets
+    for(let i=state.bullets.length-1;i>=0;i--){
+      const b = state.bullets[i]; b.x += b.vx*(dt/16); b.y += b.vy*(dt/16); b.life -= dt;
+      if(b.x<-20||b.x>WIDTH+20||b.y<-20||b.y>HEIGHT+20||b.life<=0) state.bullets.splice(i,1);
+    }
+
+    // spawn enemies
+    state.lastSpawn += dt; const spawnEvery = Math.max(360, difficulty.spawnRate - state.wave*20);
+    if(state.lastSpawn >= spawnEvery){
+      state.lastSpawn = 0; const edge = Math.floor(rand(0,4)); let ex=0,ey=0;
+      if(edge===0){ex=-10;ey=rand(0,HEIGHT);} if(edge===1){ex=WIDTH+10;ey=rand(0,HEIGHT);} if(edge===2){ex=rand(0,WIDTH);ey=-10;} if(edge===3){ex=rand(0,WIDTH);ey=HEIGHT+10;}
+      const r = rand(10,18); const hp = 20 + Math.max(0,state.wave-1)*2 + (difficulty.id==='susah'?10:0);
+      state.enemies.push({ x:ex,y:ey,r, hp, speed: difficulty.enemySpeed + Math.min(1.2, state.wave*0.02) });
+    }
+
+    // enemies
+    for(let i=state.enemies.length-1;i>=0;i--){
+      const e = state.enemies[i]; const a = Math.atan2(state.player.y - e.y, state.player.x - e.x);
+      e.x += Math.cos(a)*e.speed*(dt/16); e.y += Math.sin(a)*e.speed*(dt/16);
+      // bullet hit
+      for(let j=state.bullets.length-1;j>=0;j--){
+        const b = state.bullets[j]; if(Math.hypot(b.x-e.x,b.y-e.y) < e.r+4){ e.hp -= b.damage; state.bullets.splice(j,1); if(e.hp<=0){ state.enemies.splice(i,1); score += 5; break; } }
+      }
+      // player hit
+      if(Math.hypot(state.player.x-e.x,state.player.y-e.y) < e.r+10){
+        state.player.hp -= difficulty.dmg*(dt/250);
+        if(state.player.hp<=0){ state.player.hp=0; state.enemies=[]; state.bullets=[]; state.wave=1; score = Math.floor(score); running=false; }
+      }
+    }
+
+    // wave scale
+    const newWave = Math.floor((state.time||0)/10000)+1; if(newWave!==state.wave) state.wave=newWave;
+
+    // best
+    if(score>best) best = Math.floor(score);
+  }
+
+  function draw(){
+    const w = WIDTH, h = HEIGHT; ctx.clearRect(0,0,w,h);
+    // bg grid
+    ctx.save(); ctx.fillStyle = '#0b1220'; ctx.fillRect(0,0,w,h); ctx.strokeStyle = '#1f2a44'; ctx.lineWidth = 1;
+    for(let x=0;x<w;x+=32){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,h); ctx.stroke(); }
+    for(let y=0;y<h;y+=32){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
+    ctx.restore();
+
+    // bullets
+    ctx.fillStyle = '#e5e7eb';
+    for(const b of state.bullets){ ctx.beginPath(); ctx.arc(b.x,b.y,3,0,Math.PI*2); ctx.fill(); }
+
+    // enemies
+    for(const e of state.enemies){ const hpRatio = clamp(e.hp/40,0,1); const col = `hsl(${Math.floor(0+120*hpRatio)},80%,55%)`; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(e.x,e.y,e.r,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#0b1220'; ctx.beginPath(); ctx.arc(e.x + e.r*0.3, e.y - e.r*0.2, e.r*0.25, 0, Math.PI*2); ctx.fill(); }
+
+    // player
+    ctx.save(); ctx.translate(state.player.x,state.player.y); const ang = Math.atan2(state.inputs.my - state.player.y, state.inputs.mx - state.player.x); ctx.rotate(ang);
+    ctx.fillStyle = selectedChar.color; if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(-12,-10,24,20,6); ctx.fill(); } else { ctx.fillRect(-12,-10,24,20); }
+    ctx.fillStyle = '#e2e8f0'; ctx.fillRect(0,-3,16,6); ctx.globalAlpha=.35; ctx.fillStyle='#93c5fd'; ctx.fillRect(16,-2,8,4); ctx.globalAlpha=1; ctx.restore();
+
+    // aim line
+    ctx.save(); ctx.strokeStyle='rgba(148,163,184,.3)'; ctx.beginPath(); ctx.moveTo(state.player.x,state.player.y); ctx.lineTo(state.inputs.mx,state.inputs.my); ctx.stroke(); ctx.restore();
+
+    // overlays
+    if(paused){ ctx.save(); ctx.fillStyle='rgba(2,6,23,.6)'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#fff'; ctx.font='bold 28px Inter, system-ui, sans-serif'; ctx.textAlign='center'; ctx.fillText('Jeda', w/2, h/2); ctx.restore(); }
+    if(state.player.hp<=0){ ctx.save(); ctx.fillStyle='rgba(127,29,29,.6)'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#fff'; ctx.font='bold 26px Inter, system-ui, sans-serif'; ctx.textAlign='center'; ctx.fillText('Game Over', w/2, h/2-10); ctx.font='16px Inter, system-ui, sans-serif'; ctx.fillText(`Skor: ${Math.floor(score)} • Rekor: ${best}`, w/2, h/2+18); ctx.restore(); }
+  }
+})();
+</script></body>
+</html>
